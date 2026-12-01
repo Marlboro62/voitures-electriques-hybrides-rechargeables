@@ -188,4 +188,4 @@ La carte des voitures thermiques n'affiche jamais les coordonnées GPS (latitude
 
 ## Licence
 
-MIT
+[MIT](LICENSE) © 2026 Marlboro62
