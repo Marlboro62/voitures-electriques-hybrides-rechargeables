@@ -11,7 +11,7 @@
  */
 
 (() => {
-const CARD_VERSION = "0.2.2";
+const CARD_VERSION = "0.2.3";
 
 /* ------------------------------------------------------------- utilitaires */
 
@@ -972,17 +972,20 @@ class MaisonVoitureCard extends MaisonCard {
 
   _chargeText(r, hass) {
     const st = hass.states;
-    const chRaw = r.charging ? st[r.charging]?.state : null;
+    // état inconnu ou indisponible : la carte ne sait rien de la charge ni de la prise
+    const rd = (id) => { const s = id ? st[id]?.state : null; return s === undefined || BAD.has(s) ? null : s; };
+    const chRaw = rd(r.charging), plRaw = rd(r.plugged);
     const pw = num(r.power ? st[r.power]?.state : null);
     const pwU = r.power ? st[r.power]?.attributes?.unit_of_measurement || "kW" : "kW";
     const pwKw = pw === null ? null : /^w$/i.test(pwU) ? pw / 1000 : pw;
     let charging = null;
-    const notCh = !!chRaw && domainOf(r.charging) !== "binary_sensor" && NOT_CHARGING.test(chRaw);
-    if (chRaw !== null && chRaw !== undefined) {
+    // « off » (capteur binaire compris) : pas de charge en cours, sans rien dire de la prise
+    const notCh = !!chRaw && (/^(off|false|no|non)$/i.test(chRaw) || NOT_CHARGING.test(chRaw));
+    if (chRaw !== null) {
       if (domainOf(r.charging) === "binary_sensor") charging = chRaw === "on";
       else charging = notCh ? false : /complete|termin/i.test(chRaw) ? "done" : /charging|inprogress|in_progress|en[ _]charge|^on$/i.test(chRaw);
     }
-    const plugged = r.plugged ? st[r.plugged]?.state === "on" : chRaw && !notCh ? !/disconnected|not_?connected|unplugged|d[eé]branch/i.test(chRaw) : null;
+    const plugged = plRaw !== null ? plRaw === "on" : chRaw && !notCh ? !/disconnected|not_?connected|unplugged|d[eé]branch/i.test(chRaw) : null;
     if (charging === true) return { txt: `En charge${pwKw !== null ? ` à ${fmt(pwKw, pwKw < 10 ? 1 : 0)} kW` : ""}`, on: true };
     if (charging === "done") return { txt: "Charge terminée", on: false };
     if (plugged === false) return { txt: "Débranchée", on: false };
