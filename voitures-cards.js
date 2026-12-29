@@ -11,7 +11,7 @@
  */
 
 (() => {
-const CARD_VERSION = "0.2.1";
+const CARD_VERSION = "0.2.2";
 
 /* ------------------------------------------------------------- utilitaires */
 
@@ -1230,7 +1230,35 @@ MaisonBatteriesCard.STYLE = TEL_STYLE + `<style>${DASH_STYLE}
 .tel-d { border-top: 1px solid var(--m-line); }
 </style>`;
 
-/* ================================================ voitures thermiques (Torque) */
+/* ================================================ voitures thermiques (Torque, OBD2HA) */
+
+/* Intégration OBD2HA (obd2ha) : ses capteurs n'ont pas d'attribut « pid ». Ils sont reconnus par leur nom, tel que l'application
+ * l'envoie : dans l'identifiant de l'entité, sinon dans son nom affiché. */
+const OH_PIDS = {
+  vitesse_du_vehicule: "k0d", vitesse_gps: "kff1001", regime_moteur: "k0c", charge_moteur: "k04", position_des_gaz: "k11",
+  temperature_du_liquide_de_refroidissement: "k05", temperature_d_air_d_admission: "k0f", temperature_d_huile_moteur: "k5c",
+  niveau_de_carburant: "k2f", distance_avec_voyant_moteur_allume: "k21", distance_depuis_effacement_des_codes: "k31",
+  tension_adaptateur_obd: "kff1238", tension_du_module_de_controle: "k42", distance_du_trajet: "kff1204",
+  consommation_moyenne_du_trajet: "kff1208", consommation_instantanee: "kff1207", avance_a_l_allumage: "k0e",
+  debit_massique_d_air: "k10", pression_du_collecteur_d_admission: "k0b", temperature_catalyseur_banc_1_capteur_1: "k3c",
+  correction_carburant_banc_1_court_terme: "k06", correction_carburant_banc_1_long_terme: "k07",
+  correction_carburant_banc_2_court_terme: "k08", correction_carburant_banc_2_long_terme: "k09",
+  tension_o2_banc_1_capteur_1: "kff1214", tension_o2_banc_1_capteur_2: "kff1215", temps_roule_du_trajet: "kff1268",
+};
+const ohSlug = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+/** Noms possibles d'une mesure OBD2HA, sans le nom de la voiture. */
+const ohNames = (id, friendly, dev) => {
+  const car = ohSlug(dev?.name), user = ohSlug(dev?.name_by_user);
+  const cut = (s) => { for (const p of [user, car]) if (p && s.startsWith(`${p}_`)) return s.slice(p.length + 1); return s; };
+  return [cut(id.split(".")[1].replace(/^obd2ha_/, "")), cut(ohSlug(friendly))];
+};
+const ohPid = (names) => names.map((n) => OH_PIDS[n]).find(Boolean) || "";
+
+// mesures propres au véhicule, d'après leur nom (OBD2HA)
+const OH_ROLES = [
+  [/kilometrage_total|odometre/, "odometer"], [/temp(erature)?_(d_)?huile/, "oil"], [/pression_(de_)?suralimentation/, "boost"], [/rapport_engage/, "gear"],
+  [/jauge_carburant_l|carburant_reservoir|carburant_dans_le_reservoir/, "tank"], [/^carburant_restant$/, "left"], [/^codes_defaut$/, "codes"],
+];
 
 // rôles d'après la clé Torque normalisée (attribut « pid » des capteurs de l'intégration Torque OBD-II)
 const TQ_PIDS = {
@@ -1261,15 +1289,24 @@ class MaisonTorqueCard extends MaisonCard {
     const only = [].concat(c.devices || []).map((x) => String(x).toLowerCase());
     const map = {};
     for (const [id, e] of Object.entries(reg)) {
-      if (e.platform !== "torque_obd" || !hass.states[id] || !e.device_id) continue;
+      const oh = e.platform === "obd2ha";
+      if ((e.platform !== "torque_obd" && !oh) || !hass.states[id] || !e.device_id) continue;
       const dev = devs[e.device_id];
       const name = dev?.name_by_user || dev?.name || "Voiture";
       if (only.length && !only.includes(name.toLowerCase()) && !only.includes(e.device_id)) continue;
-      const d = (map[e.device_id] ||= { id: e.device_id, name, roles: {}, all: [] });
       const o = hass.states[id], dom = domainOf(id);
-      if (dom === "binary_sensor") d.roles.connected ||= id;
+      if (oh && dom === "sensor" && ohSlug(name) === "dangers_signales") continue; // appareil commun à toutes les voitures
+      const d = (map[e.device_id] ||= { id: e.device_id, name, oh, roles: {}, all: [] });
+      if (dom === "binary_sensor") { if (!oh || o.attributes?.device_class === "connectivity") d.roles.connected ||= id; }
       else if (dom === "device_tracker") d.roles.tracker ||= id;
-      else if (dom === "sensor") {
+      else if (dom === "sensor" && oh) {
+        if (e.entity_category) continue; // état, connexion, hébergeurs vidéo
+        d.all.push(id);
+        const names = ohNames(id, o.attributes?.friendly_name, dev);
+        const role = TQ_PIDS[ohPid(names)] || OH_ROLES.find(([re]) => names.some((n) => re.test(n)))?.[1];
+        // la carte affiche le turbo en mbar
+        if (role && (role !== "boost" || o.attributes?.unit_of_measurement === "mbar")) d.roles[role] ||= id;
+      } else if (dom === "sensor") {
         const pid = o.attributes?.pid;
         if (!pid) continue; // URL Torque
         const key = tqPid(pid);
@@ -1285,6 +1322,9 @@ class MaisonTorqueCard extends MaisonCard {
       }
     }
     for (const d of Object.values(map)) for (const [k, id] of Object.entries(d.fallback || {})) d.roles[k] ||= id;
+    for (const d of Object.values(map)) if (d.oh && d.roles.left) { d.roles.tank ||= d.roles.left; delete d.roles.left; }
+    // même voiture suivie par les deux intégrations : OBD2HA seule est affichée
+    for (const d of Object.values(map)) if (!d.oh && Object.values(map).some((x) => x.oh && x.name.toLowerCase() === d.name.toLowerCase())) delete map[d.id];
     // batterie BM6 au nom du véhicule (« Batterie Renault » pour « Renault »)
     const bm = Object.entries(reg).filter(([id, e]) => isBmPlatform(e.platform) && hass.states[id]?.attributes?.device_class === "voltage");
     // un boîtier a deux capteurs de tension (mesurée et corrigée) : celui qui a une valeur, la tension corrigée d'abord
@@ -1334,7 +1374,7 @@ class MaisonTorqueCard extends MaisonCard {
 
   _render(c, hass) {
     const { list } = this._resolved();
-    if (!list.length) return `<div class="empty"><b>Aucune voiture</b>Ajoutez vos véhicules avec l'intégration Torque OBD-II, puis faites un trajet avec Torque Pro.</div>`;
+    if (!list.length) return `<div class="empty"><b>Aucune voiture</b>Ajoutez vos véhicules avec l'intégration OBD2HA ou Torque OBD-II, puis faites un trajet avec l'application.</div>`;
     const st = hass.states;
     const val = (id) => { const s = id ? st[id]?.state : undefined; return s === undefined || BAD.has(s) ? null : s; };
     const n = (id) => num(val(id));
@@ -1347,7 +1387,9 @@ class MaisonTorqueCard extends MaisonCard {
       const live = val(r.connected) === "on";
       if (live) driving++;
       const milKm = n(r.mil_km);
-      if (milKm) mil++;
+      // sans la distance (PID 21), OBD2HA donne l'état du voyant avec les codes défaut
+      const milOn = !!milKm || (r.codes && st[r.codes]?.attributes?.voyant_moteur === true);
+      if (milOn) mil++;
       const tr = r.tracker ? st[r.tracker] : null;
       const where = c.show_location !== false && tr && !BAD.has(tr.state)
         ? tr.state === "home" ? "À la maison" : tr.state === "not_home" ? "Absente" : (st[`zone.${tr.state}`]?.attributes?.friendly_name || tr.state.replace(/_/g, " "))
@@ -1383,16 +1425,18 @@ class MaisonTorqueCard extends MaisonCard {
         const durs = [secs(r.trip_moving), secs(r.trip_time)].filter((x) => x !== null);
         const mov = durs.length ? Math.max(...durs) : null;
         const km = pos(r.trip_km);
+        // OBD2HA n'envoie pas la moyenne : distance / temps roulé
+        const avg = pos(r.trip_avg) ?? (d.oh && km !== null && mov !== null ? km / (mov / 3600) : null), avgId = r.trip_avg || r.trip_km;
         const trip = `${k("Dernier trajet", km !== null ? fmt(km, 1) : null, "km", r.trip_km)}${k("Durée", mov !== null ? (mov < 60 ? "< 1 min" : hm(mov / 60)) : null, "", r.trip_time || r.trip_moving)}` +
-          `${k("Vitesse moy.", pos(r.trip_avg) !== null ? fmt(pos(r.trip_avg)) : null, "km/h", r.trip_avg)}${km !== null && pos(r.trip_l100) !== null ? k("Consommation", fmt(pos(r.trip_l100), 1), "L/100", r.trip_l100) : ""}`;
-        const avg = pos(r.trip_avg), tl = km !== null ? pos(r.trip_l100) : null;
+          `${k("Vitesse moy.", avg !== null ? fmt(avg) : null, "km/h", avgId)}${km !== null && pos(r.trip_l100) !== null ? k("Consommation", fmt(pos(r.trip_l100), 1), "L/100", r.trip_l100) : ""}`;
+        const tl = km !== null ? pos(r.trip_l100) : null;
         if (c.theme === "obd" && trip) {
           // thème obd : le dernier trajet en cadrans ; échelle choisie selon la valeur
           const top = (x, steps) => steps.find((m) => x <= m) ?? steps[steps.length - 1];
           const sc = (m, n = 5) => Array.from({ length: n + 1 }, (_, i) => Math.round((m * i) / n));
           const kmMax = km !== null ? top(km, [10, 25, 50, 100, 250, 500, 1000]) : 10;
           const minMax = mov !== null ? top(mov / 60, [15, 30, 60, 120, 240, 480]) : 15;
-          const dAvg = (big) => dialHtml(this, { label: "Vitesse moyenne", short: "Moyenne", value: avg !== null ? fmt(avg) : "—", unit: "km/h", frac: avg === null ? null : avg / 150, id: r.trip_avg, big, ticks: big ? 10 : 0, scale: [0, 30, 60, 90, 120, 150] });
+          const dAvg = (big) => dialHtml(this, { label: "Vitesse moyenne", short: "Moyenne", value: avg !== null ? fmt(avg) : "—", unit: "km/h", frac: avg === null ? null : avg / 150, id: avgId, big, ticks: big ? 10 : 0, scale: [0, 30, 60, 90, 120, 150] });
           const side = [
             km !== null ? dialHtml(this, { label: "Dernier trajet", short: "Trajet", value: fmt(km, 1), unit: "km", frac: km / kmMax, id: r.trip_km, scale: sc(kmMax) }) : "",
             mov !== null ? dialHtml(this, { label: "Durée", short: "Durée", value: mov < 60 ? "< 1" : fmt(mov / 60), unit: "min", frac: mov / 60 / minMax, id: r.trip_time || r.trip_moving, scale: sc(minMax, 4) }) : "",
@@ -1408,7 +1452,8 @@ class MaisonTorqueCard extends MaisonCard {
       }
       const bat = c.show_battery !== false ? n(r.battery) : null;
       const pills = [
-        milKm ? pillHtml(this, "mdi:engine-outline", `Voyant moteur · ${fmt(milKm)} km`, r.mil_km, "alert") : "",
+        milKm ? pillHtml(this, "mdi:engine-outline", `Voyant moteur · ${fmt(milKm)} km`, r.mil_km, "alert")
+          : milOn ? pillHtml(this, "mdi:engine-outline", "Voyant moteur allumé", r.codes, "alert") : "",
         bat !== null ? pillHtml(this, "mdi:car-battery", `${fmt(bat, 2)} V`, r.battery, bat < 12 ? "alert" : bat < 12.3 ? "warn" : "")
           : c.show_battery !== false && r.battery ? pillHtml(this, "mdi:car-battery-off", "Batterie hors de portée", r.battery, "off") : "",
         !live && n(r.fuel) !== null ? pillHtml(this, "mdi:gas-station", `${fmt(n(r.fuel))} %`, r.fuel, n(r.fuel) < 15 ? "warn" : "")
@@ -1454,15 +1499,15 @@ class MaisonTorqueCard extends MaisonCard {
         }
       }
       const extra = (xDial.length ? `<div class="vd-xd">${xDial.join("")}</div>` : "") + (xTile.length ? `<div class="vd-trip">${xTile.join("")}</div>` : "");
-      const stCls = milKm ? "alert" : live ? "live" : "ok";
-      const head = carHead(live ? "mdi:car-sports" : "mdi:car", esc(d.name), esc(sub || "Pas encore de trajet"), milKm ? "Voyant" : live ? "En route" : "Garée", stCls,
+      const stCls = milOn ? "alert" : live ? "live" : "ok";
+      const head = carHead(live ? "mdi:car-sports" : "mdi:car", esc(d.name), esc(sub || "Pas encore de trajet"), milOn ? "Voyant" : live ? "En route" : "Garée", stCls,
         `<ha-icon class="vd-more" icon="${isOpen ? "mdi:chevron-up" : "mdi:chevron-down"}"></ha-icon>`)
         .replace('<div class="vd-h">', `<div class="vd-h"${this._click({ action: "ui", set: { car: isOpen ? null : d.id } }, { action: "more-info", entity: r.connected || r.tracker }, d.name)}>`);
-      return `<div class="vd-car${isOpen ? " open" : ""}${milKm ? " alert" : live ? " live" : ""}">${head}${main}${extra}${pills ? `<div class="vd-pills">${pills}</div>` : ""}${detail}</div>`;
+      return `<div class="vd-car${isOpen ? " open" : ""}${milOn ? " alert" : live ? " live" : ""}">${head}${main}${extra}${pills ? `<div class="vd-pills">${pills}</div>` : ""}${detail}</div>`;
     }).join("");
     const sum = [driving ? `<span class="vd-st live"><i></i>${driving} en route</span>` : "", mil ? `<span class="vd-st alert"><i></i>${mil} voyant moteur</span>` : ""].join("");
     return `<div class="vd"><div class="vd-top"><ha-icon icon="${esc(c.icon || "mdi:car-multiple")}"></ha-icon><div class="vd-t"><div class="vd-ttl">${tpl(c.title ?? "Voitures", hass)}</div>` +
-      `<div class="vd-sub">${list.length} véhicule${list.length > 1 ? "s" : ""} · Torque OBD-II</div></div>${sum ? `<div class="vd-sum">${sum}</div>` : ""}</div>` +
+      `<div class="vd-sub">${list.length} véhicule${list.length > 1 ? "s" : ""} · ${[list.some((d) => d.oh) && "OBD2HA", list.some((d) => !d.oh) && "Torque OBD-II"].filter(Boolean).join(" et ")}</div></div>${sum ? `<div class="vd-sum">${sum}</div>` : ""}</div>` +
       `<div class="vd-cars">${cars}</div></div>`;
   }
 
@@ -1513,12 +1558,13 @@ function tqEditorCars(c, hass) {
   const only = [].concat(c?.devices || []).map((x) => String(x).toLowerCase());
   const cars = {};
   for (const [id, e] of Object.entries(reg)) {
-    if (e.platform !== "torque_obd" || !e.device_id || domainOf(id) !== "sensor" || !hass.states[id]) continue;
+    const oh = e.platform === "obd2ha";
+    if ((e.platform !== "torque_obd" && !oh) || !e.device_id || domainOf(id) !== "sensor" || !hass.states[id]) continue;
     const dev = devs[e.device_id];
     const name = dev?.name_by_user || dev?.name || "Voiture";
     if (only.length && !only.includes(name.toLowerCase()) && !only.includes(e.device_id)) continue;
     const a = hass.states[id].attributes || {};
-    if (!a.pid || TQ_PRIVATE.has(tqPid(a.pid)) || /latitude|longitude/i.test(`${id} ${a.friendly_name || ""}`)) continue;
+    if (oh ? e.entity_category || ohSlug(name) === "dangers_signales" : !a.pid || TQ_PRIVATE.has(tqPid(a.pid)) || /latitude|longitude/i.test(`${id} ${a.friendly_name || ""}`)) continue;
     (cars[e.device_id] ||= { name, ids: [] }).ids.push(id);
   }
   return Object.values(cars).sort((a, b) => a.name.localeCompare(b.name, "fr", { numeric: true }));
@@ -1576,12 +1622,12 @@ const EDITORS = {
   "voiture-electrique-card": [() => [T("name"), I("icon"), E("battery", "sensor"), E("range", "sensor"), E("odometer", "sensor"), E("charging"), E("plugged", "binary_sensor"),
     E("charger_power", "sensor"), E("climate", "climate"), E("lock", "lock"), E("location", "device_tracker"), T("prefix"), THEME_SELECT],
     "Tesla (Fleet, Teslemetry, Tessie, Tesla custom) est détectée seule. Pour une autre voiture électrique ou hybride rechargeable, choisissez au moins la batterie."],
-  "voiture-thermique-card": [(c, hass) => [T("title"), I("icon"), { name: "devices", selector: { device: { integration: "torque_obd", multiple: true } } }, B("show_location"), B("show_battery"), THEME_SELECT,
+  "voiture-thermique-card": [(c, hass) => [T("title"), I("icon"), { name: "devices", selector: { device: { filter: [{ integration: "obd2ha" }, { integration: "torque_obd" }], multiple: true } } }, B("show_location"), B("show_battery"), THEME_SELECT,
     ...tqEditorCars(c, hass).map((v, i) => ({ type: "expandable", flatten: true, name: "", title: `Informations ajoutées · ${v.name}`, icon: "mdi:gauge", schema: [
       { name: `xg_${i}`, label: "En cadran (échelle automatique, ou max en YAML)", selector: { entity: { multiple: true, include_entities: v.ids } } },
       { name: `xt_${i}`, label: "En tuile", selector: { entity: { multiple: true, include_entities: v.ids } } },
     ] }))],
-    "Les véhicules de l'intégration Torque OBD-II sont trouvés seuls, même si leurs capteurs ont été renommés. En route : vitesse, régime, température et consommation ; à l'arrêt : le dernier trajet. Un clic sur une voiture liste tous ses capteurs. Dans « Informations ajoutées », choisissez les capteurs à afficher en plus, en cadran ou en tuile.",
+    "Les véhicules des intégrations OBD2HA et Torque OBD-II sont trouvés seuls, même si leurs capteurs ont été renommés. En route : vitesse, régime, température et consommation ; à l'arrêt : le dernier trajet. Un clic sur une voiture liste tous ses capteurs. Dans « Informations ajoutées », choisissez les capteurs à afficher en plus, en cadran ou en tuile.",
     { toForm: tqExtrasToForm, fromForm: tqExtrasFromForm }],
   "voiture-batteries-card": [() => [T("title"), I("icon"), { name: "devices", selector: { device: { filter: [{ integration: "battery_monitor_bm6" }, { integration: "bm6" }], multiple: true } } }, N("volt_warn", 10, 14, 0.1), N("volt_alert", 10, 14, 0.1),
     N("hours", 6, 168), B("show_curve"), N("stale_hours", 0, 720), THEME_SELECT],
@@ -1592,7 +1638,7 @@ const EDITORS = {
 
 const CARDS = [
   ["voiture-electrique-card", MaisonVoitureCard, "Voitures · Voiture électrique ou hybride", "Batterie, autonomie, kilométrage, charge, climatisation et verrouillage.", () => ({ name: "Voiture" }), "maison-voiture-card"],
-  ["voiture-thermique-card", MaisonTorqueCard, "Voitures · Voitures (Torque OBD-II)", "Voitures suivies par Torque Pro : en route, dernier trajet, consommation, voyant moteur et batterie.", () => ({}), "maison-torque-card"],
+  ["voiture-thermique-card", MaisonTorqueCard, "Voitures · Voitures (OBD2HA, Torque OBD-II)", "Voitures suivies par OBD2HA ou Torque Pro : en route, dernier trajet, consommation, voyant moteur et batterie.", () => ({}), "maison-torque-card"],
   ["voiture-batteries-card", MaisonBatteriesCard, "Voitures · Batteries 12 V (BM6)", "Tension, charge, état, température et courbe des batteries 12 V suivies par des boîtiers BM6.", () => ({}), "maison-batteries-card"],
 ];
 

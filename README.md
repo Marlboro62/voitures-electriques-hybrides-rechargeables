@@ -43,7 +43,7 @@ Cartes Lovelace pour Home Assistant, dans un seul fichier, pour suivre ses voitu
 | Carte | Rôle | Trouvée seule avec |
 | --- | --- | --- |
 | `custom:voiture-electrique-card` | **Voiture électrique ou hybride rechargeable** : batterie, autonomie, kilométrage, charge, climatisation, verrouillage | Tesla (Fleet, Teslemetry, Tessie, Tesla custom) ; autre marque : choisir la batterie |
-| `custom:voiture-thermique-card` | **Voitures suivies par Torque Pro** : en route (vitesse, régime, températures, consommation) ou dernier trajet, voyant moteur, carburant, kilométrage | intégration [Torque OBD-II](https://github.com/Marlboro62/Home-Assistant-Torque-OBDII-2027) |
+| `custom:voiture-thermique-card` | **Voitures suivies par OBD2HA ou Torque Pro** : en route (vitesse, régime, températures, consommation) ou dernier trajet, voyant moteur, carburant, kilométrage | intégration [OBD2HA](https://github.com/Marlboro62/obd2-home-assistant) ou [Torque OBD-II](https://github.com/Marlboro62/Home-Assistant-Torque-OBDII-2027) |
 | `custom:voiture-batteries-card` | **Batteries 12 V** : tension, charge, état, courbe de tension et trajets | boîtiers BM6, intégration [Battery Monitor BM6](https://github.com/Marlboro62/hass-bm6) |
 
 | Voiture électrique | Voitures Torque, détail | Batteries 12 V |
@@ -101,15 +101,15 @@ battery: sensor.tesla_battery       # le reste est trouvé sur le même appareil
 
 `range`, `odometer`, `charging` (binary_sensor ou état de charge texte), `plugged`, `charger_power`, `charge_limit`, `climate`, `inside_temp`, `lock` (déverrouillage en deux clics), `location`, `charge_switch`, `prefix`, `icon`.
 
-## Voitures thermiques (Torque OBD-II) — `custom:voiture-thermique-card`
+## Voitures thermiques (OBD2HA, Torque OBD-II) — `custom:voiture-thermique-card`
 
 ```yaml
 type: custom:voiture-thermique-card
 ```
 
-Les voitures de l'intégration [Torque OBD-II](https://github.com/Marlboro62/Home-Assistant-Torque-OBDII-2027) (application Torque Pro) sont trouvées seules. Chaque capteur est reconnu par sa clé Torque (attribut `pid`), même si l'entité a été renommée. Pour chaque voiture :
+Les voitures des intégrations [OBD2HA](https://github.com/Marlboro62/obd2-home-assistant) et [Torque OBD-II](https://github.com/Marlboro62/Home-Assistant-Torque-OBDII-2027) (application Torque Pro) sont trouvées seules. Avec Torque, chaque capteur est reconnu par sa clé (attribut `pid`), même si l'entité a été renommée ; avec OBD2HA, par le nom que lui donne l'application. Une voiture du même nom suivie par les deux n'apparaît qu'une fois, avec les valeurs d'OBD2HA. Pour chaque voiture :
 
-- **en route** (Torque connecté) : un **compteur de vitesse** à aiguille (rapport engagé en dessous) et des **cadrans** pour le régime, le liquide de refroidissement (rouge à partir de 105 °C), l'huile et le turbo, le carburant ou la consommation ;
+- **en route** (application connectée) : un **compteur de vitesse** à aiguille (rapport engagé en dessous) et des **cadrans** pour le régime, le liquide de refroidissement (rouge à partir de 105 °C), l'huile et le turbo, le carburant ou la consommation ;
 - **à l'arrêt** : le **dernier trajet** (distance, durée, vitesse moyenne, consommation) et depuis quand ;
 - la **zone** (« À la maison », « Absente » ou le nom de la zone, jamais l'adresse ni la carte) ;
 - des pastilles : **voyant moteur** (distance parcourue voyant allumé, en rouge), **batterie** (tension du boîtier BM6 dont le nom contient celui de la voiture, ex. « Batterie Clio » pour « Clio »), **carburant**, **kilométrage** (PID propre au véhicule, ex. « Laguna - Kilométrage total ») et consommation moyenne.
