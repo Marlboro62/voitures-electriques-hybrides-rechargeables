@@ -11,7 +11,7 @@
  */
 
 (() => {
-const CARD_VERSION = "0.2.0";
+const CARD_VERSION = "0.2.1";
 
 /* ------------------------------------------------------------- utilitaires */
 
@@ -939,6 +939,9 @@ const levelBar = (v, hi = 60, lo = 35) => (v === null ? null : v >= hi ? "var(--
 
 const CAR_PLATFORMS = ["tesla_fleet", "teslemetry", "tessie", "tesla_custom", "tesla"];
 
+/** États de charge en texte qui contiennent « charging » ou « en charge » sans être une charge en cours. */
+const NOT_CHARGING = /(not|no|non|un|dis)[ _-]?charging|(pas|non)[ _-]en[ _-]charge|d[eé]charge/i;
+
 class MaisonVoitureCard extends MaisonCard {
   static get DEFAULTS() { return { theme: "v2", icon: "mdi:car-electric" }; }
 
@@ -974,15 +977,17 @@ class MaisonVoitureCard extends MaisonCard {
     const pwU = r.power ? st[r.power]?.attributes?.unit_of_measurement || "kW" : "kW";
     const pwKw = pw === null ? null : /^w$/i.test(pwU) ? pw / 1000 : pw;
     let charging = null;
+    const notCh = !!chRaw && domainOf(r.charging) !== "binary_sensor" && NOT_CHARGING.test(chRaw);
     if (chRaw !== null && chRaw !== undefined) {
       if (domainOf(r.charging) === "binary_sensor") charging = chRaw === "on";
-      else charging = /charging|inprogress|in_progress|en_charge|^on$/i.test(chRaw) ? true : /complete|termin/i.test(chRaw) ? "done" : false;
+      else charging = notCh ? false : /complete|termin/i.test(chRaw) ? "done" : /charging|inprogress|in_progress|en[ _]charge|^on$/i.test(chRaw);
     }
-    const plugged = r.plugged ? st[r.plugged]?.state === "on" : chRaw ? !/disconnected|not_?connected|unplugged|d[eé]branch/i.test(chRaw) : null;
+    const plugged = r.plugged ? st[r.plugged]?.state === "on" : chRaw && !notCh ? !/disconnected|not_?connected|unplugged|d[eé]branch/i.test(chRaw) : null;
     if (charging === true) return { txt: `En charge${pwKw !== null ? ` à ${fmt(pwKw, pwKw < 10 ? 1 : 0)} kW` : ""}`, on: true };
     if (charging === "done") return { txt: "Charge terminée", on: false };
     if (plugged === false) return { txt: "Débranchée", on: false };
     if (plugged === true) return { txt: "Branchée, en attente", on: false };
+    if (notCh) return { txt: "Pas en charge", on: false };
     return { txt: chRaw ? stateFr(chRaw) : "—", on: false };
   }
 
@@ -1090,7 +1095,8 @@ const TEL_STYLE = `<style>${DEVICE_STYLE}
 
 /* ===================================================== batteries de voiture */
 
-const BM_PLATFORMS = ["bm6", "bm2", "bm7", "battery_monitor"];
+/** Plateformes des boîtiers BM2/BM6/BM7 : « battery_monitor_bm6 » (Battery Monitor BM6 depuis la 2027.2.0), « bm6 » avant. */
+const isBmPlatform = (p) => /^(battery_monitor|bm\d)(_|$)/.test(p || "");
 const BM_FR = {
   charging: "En charge", discharging: "Au repos", resting: "Au repos", idle: "Au repos", static: "Au repos", cranking: "Démarrage",
   normal: "Normale", low_voltage: "Tension basse", high_voltage: "Tension haute", low_battery: "Batterie faible", engine_running: "Moteur en marche",
@@ -1106,7 +1112,7 @@ class MaisonBatteriesCard extends MaisonCard {
     const only = [].concat(c.devices || []).map((x) => String(x).toLowerCase());
     const map = {};
     for (const [id, e] of Object.entries(reg)) {
-      if (!BM_PLATFORMS.includes(e.platform) || domainOf(id) !== "sensor" || !hass.states[id]) continue;
+      if (!isBmPlatform(e.platform) || domainOf(id) !== "sensor" || !hass.states[id]) continue;
       const dev = devs[e.device_id];
       const name = dev?.name_by_user || dev?.name || "Batterie";
       if (only.length && !only.includes(name.toLowerCase()) && !only.includes(e.device_id)) continue;
@@ -1280,7 +1286,7 @@ class MaisonTorqueCard extends MaisonCard {
     }
     for (const d of Object.values(map)) for (const [k, id] of Object.entries(d.fallback || {})) d.roles[k] ||= id;
     // batterie BM6 au nom du véhicule (« Batterie Renault » pour « Renault »)
-    const bm = Object.entries(reg).filter(([id, e]) => ["bm6", "bm2", "bm7"].includes(e.platform) && hass.states[id]?.attributes?.device_class === "voltage");
+    const bm = Object.entries(reg).filter(([id, e]) => isBmPlatform(e.platform) && hass.states[id]?.attributes?.device_class === "voltage");
     // un boîtier a deux capteurs de tension (mesurée et corrigée) : celui qui a une valeur, la tension corrigée d'abord
     const bestOf = (rows) => {
       const ids = rows.map(([id]) => id).sort((a, b) => Number(/corrig|corrected/.test(b)) - Number(/corrig|corrected/.test(a)));
@@ -1577,7 +1583,7 @@ const EDITORS = {
     ] }))],
     "Les véhicules de l'intégration Torque OBD-II sont trouvés seuls, même si leurs capteurs ont été renommés. En route : vitesse, régime, température et consommation ; à l'arrêt : le dernier trajet. Un clic sur une voiture liste tous ses capteurs. Dans « Informations ajoutées », choisissez les capteurs à afficher en plus, en cadran ou en tuile.",
     { toForm: tqExtrasToForm, fromForm: tqExtrasFromForm }],
-  "voiture-batteries-card": [() => [T("title"), I("icon"), { name: "devices", selector: { device: { integration: "bm6", multiple: true } } }, N("volt_warn", 10, 14, 0.1), N("volt_alert", 10, 14, 0.1),
+  "voiture-batteries-card": [() => [T("title"), I("icon"), { name: "devices", selector: { device: { filter: [{ integration: "battery_monitor_bm6" }, { integration: "bm6" }], multiple: true } } }, N("volt_warn", 10, 14, 0.1), N("volt_alert", 10, 14, 0.1),
     N("hours", 6, 168), B("show_curve"), N("stale_hours", 0, 720), THEME_SELECT],
     "Les boîtiers BM6 (intégration Battery Monitor BM6) sont trouvés seuls. Au-dessus de 13,2 V, le moteur tourne ou la batterie est en charge. Un clic sur une batterie affiche son détail."],
 };
