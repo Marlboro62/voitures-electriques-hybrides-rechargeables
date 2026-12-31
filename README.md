@@ -112,7 +112,7 @@ Les voitures des intégrations [OBD2HA](https://github.com/Marlboro62/obd2-home-
 - **en route** (application connectée) : un **compteur de vitesse** à aiguille (rapport engagé en dessous) et des **cadrans** pour le régime, le liquide de refroidissement (rouge à partir de 105 °C), l'huile et le turbo, le carburant ou la consommation ;
 - **à l'arrêt** : le **dernier trajet** (distance, durée, vitesse moyenne, consommation) et depuis quand ;
 - la **zone** (« À la maison », « Absente » ou le nom de la zone, jamais l'adresse ni la carte) ;
-- des pastilles : **voyant moteur** (distance parcourue voyant allumé, en rouge), **batterie** (tension du boîtier BM6 dont le nom contient celui de la voiture, ex. « Batterie Clio » pour « Clio »), **carburant**, **kilométrage** (PID propre au véhicule, ex. « Laguna - Kilométrage total ») et consommation moyenne.
+- des pastilles : **voyant moteur** (distance parcourue voyant allumé, en rouge), **batterie** (tension du boîtier BM6 dont le nom contient celui de la voiture, ex. « Batterie Clio » pour « Clio »), **carburant**, **kilométrage** (PID propre au véhicule, ex. « Clio - Kilométrage total ») et consommation moyenne.
 
 **PID propres au véhicule** (définitions personnalisées `torque_sensor_definitions.yaml`), reconnus d'après leur clé :
 
@@ -130,8 +130,8 @@ Quand le nom du boîtier BM6 ne reprend pas celui de la voiture, choisissez sa b
 ```yaml
 type: custom:voiture-thermique-card
 batteries:
-  Mercedes: Batterie SLK
-  Renault: sensor.batterie_laguna_tension
+  Kangoo: Batterie utilitaire
+  Clio: sensor.batterie_citadine_tension
 ```
 
 Dans l'**éditeur visuel**, chaque voiture a une section « Informations ajoutées » : choisissez ses capteurs **en cadran** (échelle automatique) ou **en tuile**. En YAML, pour **ajouter des informations** à une voiture (puissance de l'alternateur, temps d'injection, couple…), listez-les sous son nom avec `extras`. Chaque ligne est un capteur, un PID Torque ou une partie du nom du capteur. Avec `max` (et `min`, `0` par défaut) ou `gauge: true` (échelle automatique), l'information s'affiche en cadran ; sinon, en tuile :
@@ -139,14 +139,14 @@ Dans l'**éditeur visuel**, chaque voiture a une section « Informations ajouté
 ```yaml
 type: custom:voiture-thermique-card
 extras:
-  Renault:
-    - entity: sensor.renault_laguna_puissance_alternateur
+  Clio:
+    - entity: sensor.clio_puissance_alternateur
       name: Alternateur
       max: 1500
     - pid: k222806            # PID Torque
       name: Débit carburant
     - Couple moteur effectif  # partie du nom du capteur
-    - entity: sensor.renault_couple_moteur
+    - entity: sensor.clio_couple_moteur
       name: Couple
       icon: mdi:engine
       decimals: 0
