@@ -1269,7 +1269,7 @@ const TQ_PIDS = {
   k21: "mil_km", kff1238: "obd_volt", kff1204: "trip_km", kff1268: "trip_moving", kff1266: "trip_time", kff1272: "trip_avg",
   kff1208: "trip_l100", kff1207: "l100", kff5203: "l100_long", kff1258: "co2", kff1225: "torque", kff1226: "hp", kff129a: "phone",
 };
-// PID propres au véhicule (définitions personnalisées Torque) : Renault Laguna III (Mode 22) et Mercedes SLK R170 (bloc 21 01)
+// PID propres au véhicule (définitions personnalisées Torque) : Mode 22 et bloc 21 01
 const TQ_CUSTOM = {
   k222006: "odometer", k222201: "tank", k22287f: "tank", k222007: "oil", k2101_slktemp33: "oil", k2101_slkpres29: "boost",
   k2101_slkgear: "gear", k222057: "alternator", k222168: "starts",
@@ -1335,7 +1335,7 @@ class MaisonTorqueCard extends MaisonCard {
       const ids = rows.map(([id]) => id).sort((a, b) => Number(/corrig|corrected/.test(b)) - Number(/corrig|corrected/.test(a)));
       return ids.find((id) => num(hass.states[id]?.state) !== null) || ids[0] || null;
     };
-    // batteries choisies à la main : { Mercedes: "Batterie SLK" } (nom de l'appareil BM6) ou { Mercedes: sensor.… } (capteur de tension)
+    // batteries choisies à la main : { Kangoo: "Batterie utilitaire" } (nom de l'appareil BM6) ou { Kangoo: sensor.… } (capteur de tension)
     const chosen = Object.fromEntries(Object.entries(c.batteries && typeof c.batteries === "object" ? c.batteries : {}).map(([k, v]) => [String(k).toLowerCase(), String(v)]));
     for (const d of Object.values(map)) {
       const want = chosen[d.name.toLowerCase()];
@@ -1343,7 +1343,7 @@ class MaisonTorqueCard extends MaisonCard {
         const id = hass.states[want] ? want : bestOf(bm.filter(([, e]) => String(devs[e.device_id]?.name_by_user || devs[e.device_id]?.name || "").toLowerCase() === want.toLowerCase()));
         if (id) { d.roles.battery = id; continue; }
       }
-      // « Batterie Renault » ↔ « Renault Laguna » : le nom de la batterie sans « Batterie » doit figurer dans celui de la voiture, ou l'inverse
+      // « Batterie Clio » ↔ « Clio grise » : le nom de la batterie sans « Batterie » doit figurer dans celui de la voiture, ou l'inverse
       const car = d.name.toLowerCase();
       const hit = bestOf(bm.filter(([, e]) => {
         const n = String(devs[e.device_id]?.name_by_user || devs[e.device_id]?.name || "").toLowerCase().replace(/\bbatterie\b|\bbattery\b/g, "").trim();
