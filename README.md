@@ -29,7 +29,6 @@
 # Cartes Voitures
 
 [![Release](https://img.shields.io/github/v/release/Marlboro62/voitures-electriques-hybrides-rechargeables)](https://github.com/Marlboro62/voitures-electriques-hybrides-rechargeables/releases)
-[![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://hacs.xyz/)
 [![Marketplace Default](https://img.shields.io/badge/Marketplace-Default-41BDF5.svg)](https://www.home-assistant.io/integrations/marketplace/)
 [![Licence](https://img.shields.io/github/license/Marlboro62/voitures-electriques-hybrides-rechargeables)](LICENSE)
 [![Home Assistant 2024.4+](https://img.shields.io/badge/Home%20Assistant-2024.4%2B-41BDF5.svg)](https://www.home-assistant.io/)
@@ -56,12 +55,10 @@ Cartes Lovelace pour Home Assistant, dans un seul fichier, pour suivre ses voitu
 
 ## Installation
 
-### Avec HACS (recommandé)
+### Avec le Marketplace (recommandé)
 
-1. Dans HACS, cherchez **Cartes Voitures** et installez-les.
+1. Dans le **Marketplace** de Home Assistant (appelé HACS avant la version 2026.11), cherchez **Cartes Voitures** et installez-les.
 2. Rechargez la page (Ctrl+F5).
-
-Si la carte n'apparaît pas encore dans la recherche de HACS, ajoutez le dépôt à la main : menu **⋮** → **Dépôts personnalisés**, adresse `https://github.com/Marlboro62/voitures-electriques-hybrides-rechargeables`, type **Tableau de bord** (Dashboard), puis cherchez **Cartes Voitures**.
 
 ### Manuellement
 
@@ -165,7 +162,7 @@ Les coordonnées GPS (latitude, longitude) ne sont jamais affichées, même ajou
 type: custom:voiture-batteries-card
 ```
 
-Les batteries 12 V suivies par un boîtier **BM6** (intégration [Battery Monitor BM6](https://github.com/Marlboro62/hass-bm6), HACS) sont trouvées seules, même si leurs entités ont été renommées ou masquées. Pour chacune :
+Les batteries 12 V suivies par un boîtier **BM6** (intégration [Battery Monitor BM6](https://github.com/Marlboro62/hass-bm6), Marketplace) sont trouvées seules, même si leurs entités ont été renommées ou masquées. Pour chacune :
 
 - **tension** en grand, en orange sous `volt_warn` (12,3 V), en rouge sous `volt_alert` (12,0 V) ;
 - **charge** en % avec sa barre, l'état (« Au repos », « En charge »), la température et l'heure de la dernière mesure ;
